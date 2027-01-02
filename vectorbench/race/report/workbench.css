@@ -191,7 +191,14 @@ td.numeric { white-space: nowrap; }
 .query-body { padding: 0 .15rem .9rem; }
 .query-body p { margin-bottom: .4rem; }
 .query-body table { min-width: 38rem; }
+.query-body th[scope="row"] { min-inline-size: 10rem; }
+.query-scroll-hint { display: none; }
 .query-body th small { display: block; font-weight: 450; color: var(--muted); }
+.run-provenance { margin-block: .45rem .65rem; }
+.run-provenance summary { color: var(--muted); font-size: .84rem; }
+.run-provenance p { margin-block: .35rem; overflow-wrap: anywhere; }
+.query-routing { display: flex; flex-wrap: wrap; gap: .35rem 1.2rem; margin-block-start: .55rem; font-size: .85rem; }
+.query-body thead th { white-space: nowrap; overflow-wrap: normal; }
 .artifact-list li { margin-bottom: .35rem; }
 
 @media (max-width: 62rem) {
@@ -204,7 +211,8 @@ td.numeric { white-space: nowrap; }
   .workspace { display: flex; flex-direction: column; }
   .topbar-inner, main { padding-inline: 1rem; }
   .history { border-inline-end: 0; border-bottom: 1px solid var(--rule); padding: .65rem 1rem; }
-  .history-list { display: flex; flex-wrap: wrap; margin-top: .35rem; }
+  .history-list { display: flex; margin-top: .35rem; overflow-x: auto; padding: .25rem; }
+  .history-list li { flex: 0 0 14.5rem; }
   .history-list:empty { margin-top: 0; }
   .history-list button { border-color: var(--rule); }
   #history-empty { margin-top: .35rem; }
@@ -215,5 +223,6 @@ td.numeric { white-space: nowrap; }
   .settings > summary > span { display: inline; }
   .settings small { display: inline-block; margin-inline-start: .45rem; }
   .result-section { padding: .8rem; }
+  .query-scroll-hint { display: block; }
   button, input::file-selector-button, .small { min-height: 2.75rem; }
 }

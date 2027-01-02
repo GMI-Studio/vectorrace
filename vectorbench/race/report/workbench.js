@@ -1,5 +1,6 @@
 "use strict";
 
+const maxPayloadBytes = 16 * 1024 * 1024;
 const byId = (id) => document.getElementById(id);
 const form = byId("run-form");
 const submit = byId("submit");
@@ -78,6 +79,11 @@ function addDataset(parent, key, label) {
   fileInput.addEventListener("change", async () => {
     const [file] = fileInput.files;
     if (!file) return;
+    if (file.size > maxPayloadBytes) {
+      setMessage("form-error", "The selected JSONL file exceeds the 16 MiB request limit.");
+      fileInput.value = "";
+      return;
+    }
     readingFiles += 1;
     updateSubmit();
     fileInput.disabled = true;
@@ -340,15 +346,19 @@ async function submitRun(event) {
   if (submit.disabled) return;
   setMessage("form-error", "");
   try {
-    const body = payload();
+    const request = payload();
+    const body = JSON.stringify(request);
+    if (new TextEncoder().encode(body).byteLength > maxPayloadBytes) {
+      throw new Error("The combined request exceeds 16 MiB. Reduce the workload and try again.");
+    }
     submitting = true;
     updateSubmit();
     const { id } = await api("/api/runs", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-VectorRace-CSRF": csrf },
-      body: JSON.stringify(body),
+      body,
     });
-    rememberRun({ id, mode: body.mode, status: "queued" }, true);
+    rememberRun({ id, mode: request.mode, status: "queued" }, true);
     openRun(id);
   } catch (error) {
     setMessage("form-error", error.message);
@@ -459,10 +469,20 @@ function recallSummary(diff, panels) {
   const summary = diff.summary || {};
   const region = section("Own-exact ANN recall");
   region.append(node("p", `${summary.queries ?? panels.size} paired ${diff.split || "test"} queries · ${diff.metric || "—"} · top ${diff.k ?? "—"}. Each ANN run is scored against its model’s exact ranking.`, "help"));
-  region.append(node("p", ["baseline", "candidate"].map((side) => {
+  const runs = node("details", undefined, "run-provenance");
+  const specs = ["baseline", "candidate"].map((side) => {
     const run = diff[side] || {};
-    return `${side === "baseline" ? "Baseline" : "Candidate"} · ${run.model || "Model unspecified"} · ${run.probes ?? "—"} probes`;
-  }).join(" / "), "model-line help"));
+    const id = run.model || "Unspecified model";
+    const short = id.split("@")[0].replace(/^sentence-transformers\//, "") || id;
+    const probes = run.probes === 1 ? "1 probe" : (run.probes ?? "—") + " probes";
+    return { label: side === "baseline" ? "Baseline" : "Candidate", id, short, probes, dimensions: run.dimensions };
+  });
+  runs.append(node("summary", specs.map((entry) => entry.short + " · " + entry.probes).join(" → ")));
+  for (const entry of specs) {
+    const size = entry.dimensions ? " · " + entry.dimensions + " dimensions" : "";
+    runs.append(node("p", entry.label + " · " + entry.id + size, "help"));
+  }
+  region.append(runs);
   const metrics = [["Mean recall", "mean"], ["Worst-query recall", "worst"]];
   region.append(table("Recall at the selected probe budgets", ["Measure", "Baseline", "Candidate", "Change"],
     metrics.map(([label, key]) => {
@@ -600,7 +620,25 @@ function candidateRecovery(candidate, selected) {
   }[candidate?.recovery_status] || "—";
 }
 
-function queryEvidence(diff) {
+function allowedArtifact(artifact) {
+  if (!artifact) return null;
+  try {
+    const url = new URL(artifact.url, window.location.href);
+    if (url.origin === window.location.origin && !url.username && !url.password &&
+        /^\/api\/runs\/[a-f0-9]{24}\/artifacts\/[a-z.-]+$/.test(url.pathname)) return url;
+  } catch { /* A malformed artifact is unavailable. */ }
+  return null;
+}
+
+function artifactLink(label, url) {
+  const link = node("a", label);
+  link.href = url.href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function queryEvidence(diff, artifacts = []) {
   const region = section("Query evidence");
   const panels = new Map();
   const blocked = new Set((diff.gate?.failures || []).filter((failure) => failure.gate === "critical").map((failure) => failure.query_id));
@@ -639,6 +677,7 @@ function queryEvidence(diff) {
       evidence.append(node("p", "No judgments for this query.", "help"));
     }
     if (query.targets?.length) {
+      evidence.append(node("p", "Scroll sideways to see candidate ranks and recovery.", "help query-scroll-hint"));
       evidence.append(table(`Ranked documents for ${query.query_id}`, [
         "Document", "Baseline exact", "Baseline ANN", "Candidate exact", "Candidate ANN", "Candidate recovery",
       ], query.targets.map((target) => {
@@ -652,6 +691,14 @@ function queryEvidence(diff) {
           candidateRecovery(target.candidate, diff.candidate?.probes)];
       })));
     }
+    const routing = node("div", undefined, "query-routing");
+    for (const side of ["baseline", "candidate"]) {
+      const url = allowedArtifact(artifacts.find((item) => item.name === side + ".html"));
+      if (!url) continue;
+      url.hash = new URLSearchParams({query: query.query_id, probes: diff[side].probes});
+      routing.append(artifactLink("Inspect " + side + " routing", url));
+    }
+    if (routing.children.length) evidence.append(routing);
     details.append(title, evidence);
     list.append(details);
   }
@@ -663,13 +710,9 @@ function artifactSection(artifacts) {
   const region = section("Reports and exports");
   const list = node("ul", undefined, "artifact-list");
   for (const artifact of artifacts || []) {
-    let url;
-    try { url = new URL(artifact.url, window.location.href); } catch { continue; }
-    if (url.origin !== window.location.origin || !["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
-    const link = node("a", artifact.label || artifact.name || "Run artifact");
-    link.href = url.href;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
+    const url = allowedArtifact(artifact);
+    if (!url) continue;
+    const link = artifactLink(artifact.label || artifact.name || "Run artifact", url);
     const item = node("li");
     item.append(link);
     list.append(item);
@@ -684,7 +727,7 @@ function artifactSection(artifacts) {
 
 function renderResult(result) {
   const diff = result.diff || {};
-  const queries = queryEvidence(diff);
+  const queries = queryEvidence(diff, result.artifacts);
   const content = node("div", undefined, "results");
   content.append(gateVerdict(diff, result.identity, result.exit_code, queries.panels), recallSummary(diff, queries.panels),
     sweepSummary(diff, result.sweeps), relevanceSummary(diff), queries.region, artifactSection(result.artifacts));
