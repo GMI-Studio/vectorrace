@@ -65,7 +65,7 @@ def config(args):
     )
 
 
-def options():
+def options(bench=False):
     parser = argparse.ArgumentParser(prog="vectorrace", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
     for cmd in ("demo", "compare", "rerun"):
@@ -108,6 +108,14 @@ def options():
     serve = sub.add_parser("serve", help="start the local retrieval release workbench")
     serve.add_argument("--port", type=int, default=8765, help="loopback port (0 chooses a free port)")
     serve.add_argument("--minilm-dir", type=Path, help="local verified MiniLM assets")
+    serve.add_argument("--lab-dir", type=Path, help="enable Lab with this private catalog directory")
+    serve.add_argument("--lab-assets", type=Path, help="local pinned Lab assets directory")
+    if bench:
+        from .bench.runner import add_cli
+
+        add_cli(sub)
+    else:
+        sub.add_parser("bench", help="run and inspect the local benchmark lab")
     return parser
 
 
@@ -153,12 +161,21 @@ def run(args):
 
 
 def main(argv=None):
-    args = options().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
     try:
+        args = options(bench=bool(arguments and arguments[0] == "bench")).parse_args(arguments)
+    except ImportError:
+        print("vectorrace: benchmark lab requires NumPy in the local environment", file=sys.stderr)
+        return 2
+    try:
+        if args.cmd == "bench":
+            from .bench.runner import cli
+
+            return cli(args)
         if args.cmd == "serve":
             from .workbench_http import serve
 
-            serve(args.port, args.minilm_dir)
+            serve(args.port, args.minilm_dir, args.lab_dir, args.lab_assets)
             return 0
         if args.cmd == "diff":
             r = diff_reports(load_json(args.baseline), load_json(args.candidate),

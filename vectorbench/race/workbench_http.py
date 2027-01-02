@@ -21,7 +21,10 @@ API_SCHEMA = "vectorrace/workbench/1"
 UI = Path(__file__).with_name("report")
 STATIC = {"/": ("workbench.html", "text/html; charset=utf-8"),
           "/workbench.css": ("workbench.css", "text/css; charset=utf-8"),
-          "/workbench.js": ("workbench.js", "text/javascript; charset=utf-8")}
+          "/workbench.js": ("workbench.js", "text/javascript; charset=utf-8"),
+          "/lab": ("lab.html", "text/html; charset=utf-8"),
+          "/lab.css": ("lab.css", "text/css; charset=utf-8"),
+          "/lab.js": ("lab.js", "text/javascript; charset=utf-8")}
 RUN_ROUTE = re.compile(r"/api/runs/([0-9a-f]{24})(?:/artifacts/([a-z.-]+))?")
 UI_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
           "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -34,6 +37,7 @@ class Workbench:
         self.models = models
         self.csrf = secrets.token_urlsafe(32)
         self.lock = threading.Lock()
+        self.run_slot = threading.Lock()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vectorrace")
         self.runs = {}
 
@@ -51,7 +55,7 @@ class Workbench:
     def start(self, request):
         prepare(request, self.models)
         with self.lock:
-            if any(r["status"] in ("queued", "running") for r in self.runs.values()):
+            if not self.run_slot.acquire(blocking=False):
                 return None
             while len(self.runs) >= MAX_RUNS:
                 old = next(iter(self.runs))
@@ -59,7 +63,11 @@ class Workbench:
                 del self.runs[old]
             key = secrets.token_hex(12)
             self.runs[key] = {"id": key, "mode": request["mode"], "status": "queued", "stage": "Queued"}
-            self.pool.submit(self._run, key, request)
+            try:
+                self.pool.submit(self._run, key, request)
+            except BaseException:
+                self.run_slot.release()
+                raise
             return key
 
     def _update(self, key, **values):
@@ -86,6 +94,8 @@ class Workbench:
             self._fail(key, "Input exceeded numeric or structural limits")
         except Exception:
             self._fail(key, "The local engine could not complete this run. Check the inputs and runtime.")
+        finally:
+            self.run_slot.release()
 
     def _fail(self, key, message):
         shutil.rmtree(self.root / key, ignore_errors=True)
@@ -151,6 +161,16 @@ class Handler(BaseHTTPRequestHandler):
             name, mime = STATIC[self.path]
             self._send(200, (UI / name).read_bytes(), mime, workbench=True)
             return
+        if self.path.startswith("/api/lab"):
+            if self.server.lab is None:
+                self._json(404, {"error": "Start the server with --lab-dir to enable the benchmark lab"})
+                return
+            try:
+                status, data = self.server.lab.get(self.path, self.server.state.csrf)
+                self._json(status, data)
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+            return
         if self.path == "/api/session":
             self._json(200, self.server.state.session())
             return
@@ -180,7 +200,8 @@ class Handler(BaseHTTPRequestHandler):
                 token, self.server.state.csrf.encode("ascii")):
             self._json(403, {"error": "Missing or invalid local request authorization"})
             return
-        if self.path != "/api/runs":
+        lab_route = self.path in ("/api/lab/run", "/api/lab/import")
+        if self.path != "/api/runs" and not (lab_route and self.server.lab is not None):
             self._json(404, {"error": "Unknown endpoint"})
             return
         length = self._only("Content-Length")
@@ -204,6 +225,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "Invalid JSON request"})
             return
         try:
+            if lab_route:
+                status, data = self.server.lab.post(self.path, request)
+                self._json(status, data)
+                return
             key = self.server.state.start(request)
         except ValueError as exc:
             self._json(400, {"error": str(exc)})
@@ -221,8 +246,9 @@ class LocalHTTPServer(ThreadingHTTPServer):
     daemon_threads = False
     request_queue_size = 8
 
-    def __init__(self, port, state):
+    def __init__(self, port, state, lab=None):
         self.state = state
+        self.lab = lab
         self.slots = threading.BoundedSemaphore(8)
         super().__init__(("127.0.0.1", port), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
@@ -254,7 +280,7 @@ class LocalHTTPServer(ThreadingHTTPServer):
         pass
 
 
-def serve(port, minilm_dir=None):
+def serve(port, minilm_dir=None, lab_dir=None, lab_assets=None):
     if not 0 <= port <= 65535:
         raise ValueError("port must be from 0 through 65535")
     models = {}
@@ -266,8 +292,13 @@ def serve(port, minilm_dir=None):
             raise ValueError("MiniLM registration failed; check the pinned files and optional runtime") from exc
     with TemporaryDirectory(prefix="vectorrace-local-") as root:
         state = Workbench(Path(root), models)
+        lab = None
         try:
-            with LocalHTTPServer(port, state) as server:
+            if lab_dir is not None:
+                from .bench.http import Lab
+
+                lab = Lab(lab_dir, lab_assets or Path("artifacts/lab-assets"), state.run_slot)
+            with LocalHTTPServer(port, state, lab) as server:
                 print(f"VectorRace workbench: {server.origin}/", flush=True)
                 print("Press Ctrl+C to stop and remove local run data.", flush=True)
                 def stop(_signal, _frame):
@@ -281,4 +312,6 @@ def serve(port, minilm_dir=None):
                 finally:
                     signal.signal(signal.SIGTERM, previous)
         finally:
+            if lab is not None:
+                lab.close()
             state.close()

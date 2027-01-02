@@ -15,7 +15,7 @@ vb="vectorbench.cli:main"
 vectorrace="vectorbench.race.cli:main"
 
 [tool.setuptools]
-packages=["vectorbench","vectorbench.race"]
+packages=["vectorbench","vectorbench.race","vectorbench.race.bench"]
 
 [tool.setuptools.package-data]
 vectorbench=["ui/*"]
