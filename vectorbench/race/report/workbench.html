@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>VectorRace · Local workbench</title>
+  <link rel="stylesheet" href="/workbench.css">
+  <script src="/workbench.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workbench</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg width="23" height="21" viewBox="0 0 29 26" fill="currentColor" aria-hidden="true"><path d="M0 2h6.4L12 12l-3 5.6zm9.6 0h6.3l1.6 2.9-3.1 5.6zM22 2h6.8L15.2 25h-2.1l-2.7-4.7z"/></svg>
+        <strong>VectorRace</strong><span>Workbench</span>
+      </div>
+      <div class="topbar-tools">
+        <!-- LAB_NAV -->
+        <span class="engine-label">Local · Native IVF</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="history" aria-labelledby="history-heading">
+      <div class="history-heading">
+        <h2 id="history-heading">Runs</h2>
+        <button type="button" id="new-run" class="small" aria-current="page">New run</button>
+      </div>
+      <p id="history-empty" class="muted">Loading run history…</p>
+      <ul id="history-list" class="history-list"></ul>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div id="session-error" class="notice error" hidden>
+        <p id="session-error-text" role="alert"></p>
+        <button type="button" id="retry-session">Retry connection</button>
+      </div>
+
+      <section id="setup" aria-labelledby="setup-heading">
+        <div class="page-heading">
+          <h1 id="setup-heading" tabindex="-1">Compare retrieval runs</h1>
+          <p>Measure recall and latency, then inspect which results changed before you release.</p>
+        </div>
+        <form id="run-form">
+          <div class="section-block">
+            <fieldset class="mode-field">
+              <legend>Choose input</legend>
+              <div class="modes">
+                <label><input type="radio" name="mode" value="demo" checked><span><strong>Synthetic demo</strong><small>Run a built-in example</small></span></label>
+                <label><input type="radio" name="mode" value="vectors"><span><strong>Precomputed vectors</strong><small>Bring two embedding sets</small></span></label>
+                <label><input type="radio" name="mode" value="text"><span><strong>Text + model</strong><small>Embed one shared workload</small></span></label>
+              </div>
+            </fieldset>
+
+            <div id="mode-demo" class="mode-body">
+              <p>Build and measure two native IVF indexes on synthetic data. No files or model selection needed.</p>
+            </div>
+
+            <div id="mode-vectors" class="mode-body" hidden>
+              <div class="input-intro">
+                <p>Use the same document IDs and labels, query IDs and metadata, authorization, filters, and source snapshot for both sides. Embedding dimensions may differ across sides.</p>
+                <button type="button" class="small" data-example="vectors">Fill empty inputs with sample</button>
+              </div>
+              <div id="vector-inputs" class="input-grid"></div>
+              <details class="input-docs">
+                <summary>Vector JSONL format</summary>
+                <p>Use one JSON object per line with a unique <code>id</code> and numeric <code>vector</code>. If you include <code>model</code>, use the same value for documents and queries on that side. Queries can include <code>expected</code> document IDs and a <code>split</code> of <code>test</code> or <code>tune</code>. Include at least one test query.</p>
+                <pre>{"id":"q1","vector":[1,0],"expected":["d1"],"split":"test"}</pre>
+              </details>
+            </div>
+
+            <div id="mode-text" class="mode-body" hidden>
+              <div class="input-intro">
+                <p>The same documents and queries feed a hashed lexical baseline and the selected neural candidate.</p>
+                <button type="button" class="small" data-example="text">Fill empty inputs with sample</button>
+              </div>
+              <div class="field model-field">
+                <label for="model">Candidate model</label>
+                <select id="model" name="model" aria-describedby="model-note" disabled><option value="">Loading models…</option></select>
+                <p id="model-note" class="help">The local server supplies registered models.</p>
+              </div>
+              <div id="text-inputs" class="input-grid"></div>
+              <details class="input-docs">
+                <summary>Text JSONL format</summary>
+                <p>Use one JSON object per line with a unique <code>id</code> and nonempty <code>text</code>. Queries can include <code>expected</code> document IDs and a <code>split</code> of <code>test</code> or <code>tune</code>. Include at least one test query.</p>
+                <pre>{"id":"q1","text":"How do I index notes?","expected":["d1"],"split":"test"}</pre>
+              </details>
+            </div>
+            <p id="input-status" class="help" role="status"></p>
+          </div>
+
+          <details class="section-block settings">
+            <summary><span>Benchmark settings<small id="settings-summary">Cosine · top 5 · 4 lists</small></span></summary>
+            <div class="settings-body">
+              <p class="help" id="settings-help">Use the same metric and k on both sides. List count and k must fit the corpus. Select each comparison budget from the measured probe sweep.</p>
+              <div class="settings-grid">
+                <div class="field"><label for="metric">Metric</label><select id="metric" name="metric"><option value="cosine">Cosine</option><option value="l2">Squared Euclidean</option><option value="ip">Inner product</option></select></div>
+                <div class="field"><label for="k">Top k</label><input id="k" name="k" type="number" min="1" step="1" value="5" required></div>
+                <div class="field"><label for="lists">IVF lists</label><input id="lists" name="lists" type="number" min="1" step="1" value="4" required></div>
+                <div class="field"><label for="repeats">Timing repeats</label><input id="repeats" name="repeats" type="number" min="1" step="1" value="9" required></div>
+                <div class="field sweep-field"><label for="probes">Probe sweep</label><input id="probes" name="probes" value="1, 2, 4" aria-describedby="probes-help" required><p id="probes-help" class="help">Increasing integers, separated by commas.</p></div>
+                <div class="field"><label for="base-probes">Baseline probes</label><input id="base-probes" name="base_probes" type="number" min="1" step="1" value="1" required></div>
+                <div class="field"><label for="candidate-probes">Candidate probes</label><input id="candidate-probes" name="candidate_probes" type="number" min="1" step="1" value="1" required></div>
+              </div>
+            </div>
+          </details>
+
+          <details class="section-block settings">
+            <summary><span>Release gate and judgments<small>Optional</small></span></summary>
+            <div class="settings-body">
+              <p class="help" id="gate-help">Recall thresholds use each model’s own exact results. Enter fractions from 0 to 1, such as 0.95 for 95%.</p>
+              <div class="settings-grid gate-settings">
+                <div class="field"><label for="min-mean">Minimum mean recall</label><input id="min-mean" name="min_mean" type="number" min="0" max="1" step="any" aria-describedby="gate-help"></div>
+                <div class="field"><label for="min-worst">Minimum worst-query recall</label><input id="min-worst" name="min_worst" type="number" min="0" max="1" step="any" aria-describedby="gate-help"></div>
+                <div class="field"><label for="max-drop">Maximum relative mean drop</label><input id="max-drop" name="max_relative_mean_drop" type="number" min="0" max="1" step="any" aria-describedby="gate-help"></div>
+              </div>
+              <div class="input-grid">
+                <div class="field"><label for="critical">Critical query IDs</label><textarea id="critical" name="critical" rows="3" spellcheck="false" aria-describedby="critical-help"></textarea><p id="critical-help" class="help">One test query ID per line. The gate fails if any loses own-exact recall or an expected hit.</p></div>
+                <div class="field"><label for="qrels">Additional judgments (qrels)</label><textarea id="qrels" name="qrels" rows="3" spellcheck="false" aria-describedby="qrels-help" placeholder='{"q1":["d1"]}'></textarea><p id="qrels-help" class="help">A JSON object mapping query IDs to relevant document IDs or unique labels. These supplement expected IDs.</p></div>
+              </div>
+            </div>
+          </details>
+
+          <div class="form-footer">
+            <button type="submit" id="submit" class="primary" disabled>Run comparison</button>
+            <p>Only use inputs you are authorized to compare and share. Keep filters and snapshots aligned.</p>
+          </div>
+          <p id="form-error" class="notice error" role="alert" hidden></p>
+        </form>
+      </section>
+
+      <section id="run-view" aria-labelledby="run-heading" hidden>
+        <div class="page-heading">
+          <h1 id="run-heading" tabindex="-1">Run details</h1>
+          <p id="run-meta"></p>
+        </div>
+        <div id="run-status" class="notice" role="status"></div>
+        <div id="run-error" class="notice error" hidden>
+          <p id="run-error-text" role="alert"></p>
+          <button type="button" id="retry-run" hidden>Retry status check</button>
+          <button type="button" id="edit-setup" hidden>Return to setup</button>
+        </div>
+        <div id="run-result"></div>
+      </section>
+    </main>
+  </div>
+
+  <template id="jsonl-input">
+    <div class="field dataset-field">
+      <label class="dataset-label"></label>
+      <textarea rows="6" spellcheck="false" autocomplete="off"></textarea>
+      <input type="file" accept=".jsonl,.ndjson,.txt,application/x-ndjson,text/plain">
+    </div>
+  </template>
+</body>
+</html>

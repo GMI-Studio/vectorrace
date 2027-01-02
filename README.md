@@ -63,18 +63,66 @@ vectorrace compare example/vectors.jsonl example/queries.jsonl --out ci-run \
 
 Exit **3** means the selected setting failed on test. Keep the output directory as a CI artifact. On the recorded corpus this command should fail. Exit **2** signals bad inputs or output errors. Exit **0** means success, including any run with no gate requested. Use `--check auto` to evaluate the tune pick or specify a measured probe count to pin a configuration. If tuning data is absent, automatic selection is exploratory and evaluates in sample. Add `--max-p95-us` only on a controlled runner. Reruns verify byte hashes and configuration, rebuild the index and measure again. Timings and automatic choices can change.
 
-The Python API returns the same workload report without writing files.
+## Run the live release workbench
 
-```python
-from pathlib import Path
-from vectorbench.race.engine import Config, evaluate
+Start the workbench from the same Python 3.12 environment as the native CLI.
 
-cfg = Config(metric="l2", k=5, lists=2, probes=(1, 2), check=2)
-report = evaluate(Path("vectors.jsonl"), Path("queries.jsonl"), cfg)
-print(report["gate"])
+```sh
+vectorrace serve --port 8765
 ```
 
-[Architecture](ARCHITECTURE.md) · [Tradeoffs](DECISIONS.md) · [Security and retention](SECURITY.md) · [Demo](DEMO.md) · [MIT for original code](LICENSE) · [Python notices](docs/PYTHON-LICENSE.txt)
+Open [127.0.0.1:8765](http://127.0.0.1:8765/). **Synthetic demo** calculates an explicitly synthetic paired workload. **Precomputed vectors** runs two document/query JSONL pairs, including embeddings from different models or of different dimensions. Within a pair the model and dimensions must agree. Both sides must use the same document IDs and labels, and the same query IDs, labels, splits and expected IDs.
+
+For real local inference, install the optional runtime and verify the files listed in the [pinned MiniLM setup](docs/minilm/README.md#reproduce-locally), then start the server with the local model directory.
+
+```sh
+vectorrace serve --port 8765 --minilm-dir artifacts/model
+```
+
+**Text + model** accepts shared document and query JSONL. Each row has an `id` and `text`, with an optional `label`. Queries also accept `split` (`tune` or `test`) and an optional array of relevant document IDs in `expected`. The baseline is a 128-dimensional hashed word-count encoder. The candidate is the registered pinned MiniLM ONNX model with local CPU inference. Both encoders see the captured input text, and the results record a shared source digest. Paired vector uploads verify IDs and metadata only. To compare another encoder, provide its vectors through the upload path.
+
+Choose metric, top k, list count, measured probes, warm repeats and release gate before running. The held-out chart plots own-exact ANN recall against native p95 latency. Each model's exact ranking is its fidelity reference. With independent judgments, the relevance section shows exact ranking change and the change attributable algebraically to approximation. Expand a query for paired ranks and measured recovery, or open either routing inspector to examine centroid order and visited lists. These are native IVF timings and do not represent pgvector or production throughput.
+
+The server binds only to `127.0.0.1`. Use the exact printed address. It allows one active run, keeps up to four recent runs in private temporary storage, and deletes them on normal shutdown with Ctrl+C. Downloads exclude input vectors and text. They retain IDs, labels, hashes and judgments so inspect them before sharing. The request limit is 16 MiB, up to 4,096 vector documents (1,024 for text), 128 queries, 1,536 vector dimensions, eight probes and 31 repeats. An additional work estimate can reject costly combinations. The browser accepts no model paths, network locations or executable models.
+
+Download both report JSON files and the release recipe to recheck a gate in CI using the recorded settings. A native recipe needs the corresponding embeddings privately retained by the operator for remeasurement. Export `diff.json` for the recorded result or run the same gate with the offline CLI, for example:
+
+```sh
+vectorrace diff baseline-report.json candidate-report.json \
+  --base-probes 1 --candidate-probes 1 --critical my-query-id --json
+```
+
+Replace the probe counts and gate settings with those in `release-recipe.json`. If you supplied external qrels, use the same qrels for an equivalent recheck. Exit codes are 0 for pass or no gate, 2 for invalid evidence, and 3 for regression.
+
+## Explore benchmark cohorts
+
+The [Benchmark Lab setup](docs/BENCHMARK_LAB.md) adds measured embedding and fixed-vector algorithm comparisons, a persistent local catalog, and a starter for benchmarking developer-owned search code. The Lab is enabled explicitly with `vectorrace serve --lab-dir artifacts/lab-catalog` and served at `/lab`.
+
+## Compare retrieval changes
+
+Open the [saved offline demo](docs/diff/index.html) and start with the release verdict. The comparison shows why the gate failed even as mean own-exact ANN recall rose from 32.5% to 80.0%. The critical random-integer query fell from 40.0% to 20.0%. Expand that query for document ranks, relevance coverage, measured probe recovery and local median latency. Run details preserve the full model IDs and report provenance.
+
+Generate the demo from the checkout with Python 3.12. It uses the saved reports and exits 3 after writing the page because the critical query regresses.
+
+```sh
+python3.12 -m vectorbench.race.cli diff docs/minilm/hashed.json docs/minilm/report.json \
+  --base-probes 1 --candidate-probes 1 --critical test-6 --html release-diff.html
+```
+
+Open `release-diff.html` directly. The page needs no server, script, or network access. Add `--qrels docs/diff/example-qrels.json` to try the optional, post-hoc [illustrative judgments](docs/diff/README.md). Use a fresh HTML path on each run.
+
+To evaluate your own release, capture each build with `vectorrace compare`, keeping authorization, filters, source corpus, held-out queries, metric and k consistent. Enable a probe sweep that includes the deployed budget and the recovery budgets you want to inspect. Compare the saved `report.json` files and set policy thresholds before inspecting results.
+
+```sh
+vectorrace diff baseline/report.json candidate/report.json \
+  --base-probes 1 --candidate-probes 2 --critical my-query-id \
+  --min-mean 0.95 --min-worst 0.80 --qrels judgments.json \
+  --html release-diff.html --json > release-diff.json
+```
+
+Supply judgments as a JSON object mapping query IDs to arrays of relevant document IDs, or omit `--qrels` to report ranking agreement alone. IDs, labels, metric, k, and query metadata must agree. Dimensions may differ. Legacy metadata cannot verify source content identity, authorization, filters, or snapshot equivalence. Own-exact recall measures agreement with each model’s exact ranking. Use independent judgments on held-out queries to assess relevance. Recovery comes from recorded native IVF probes. The saved evidence contains no live pgvector measurements.
+
+Exit 0 means pass or no gate configured. Exit 2 means invalid evidence or output error. Exit 3 means a configured rule failed. A critical query blocks on any own-exact recall loss or a newly lost judged hit. `--max-relative-mean-drop` sets an optional relative loss budget. All numeric limits include the boundary.
 
 ## VectorBench sparse workflow
 

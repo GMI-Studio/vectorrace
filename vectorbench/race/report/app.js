@@ -49,11 +49,11 @@ function select(items, current, cb, name) {
 const tests = run.entries.filter((x) => x.split === "test"),
   tuning = run.entries.filter((x) => x.split === "tune");
 let page, query, p, focus;
-function reset() {
+function reset(start = {}) {
   page = "Inspect";
   $("search").value = "";
-  p = cfg.probes[0];
-  choose(tests[0]);
+  p = cfg.probes.includes(start.probes) ? start.probes : cfg.probes[0];
+  choose(run.entries.find((entry) => entry.id === start.query) ?? tests[0]);
 }
 function choose(q, stay = false) {
   if (!stay && page === "Sweep") page = "Inspect";
@@ -597,7 +597,7 @@ $("queries").onkeydown = (e) => {
     (e.target.previousElementSibling || $("search")).focus();
   else e.target.nextElementSibling?.focus();
 };
-$("reset").onclick = reset;
+$("reset").onclick = () => reset();
 $("download").onclick = () => {
   const url = URL.createObjectURL(
     new Blob([$("data").textContent], { type: "application/json" }),
@@ -608,4 +608,5 @@ $("download").onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 };
-reset();
+const selection = new URLSearchParams(window.location.hash.slice(1));
+reset({ query: selection.get("query"), probes: Number(selection.get("probes")) });
