@@ -8,6 +8,7 @@ from pathlib import Path
 
 from vectorbench.race.cli import main
 from vectorbench.race.diff import diff_reports, load_json
+from vectorbench.race.diff_html import render_diff
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -190,6 +191,61 @@ class TestRaceDiff(unittest.TestCase):
                 self.assertNotIn("<random & integer>", page)
                 self.assertEqual(main(args), 2)
                 self.assertEqual(html.read_text(encoding="utf8"), page)
+
+    def test_html_demo_plots_mean_and_critical_on_the_same_scale(self):
+        baseline = load_json(ROOT / "docs/minilm/hashed.json")
+        candidate = load_json(ROOT / "docs/minilm/report.json")
+        page = render_diff(diff_reports(baseline, candidate, base_probes=1, candidate_probes=1,
+                                        critical=["test-6"]))
+        self.assertLess(page.index("<h1"), page.index('id="recall"'))
+        self.assertLess(page.index('id="recall"'), page.index('id="queries"'))
+        self.assertIn("Gate failed", page)
+        self.assertIn("Exit 3", page)
+        self.assertIn("own-exact recall dropped", page)
+        self.assertIn('<a href="#query-1">test-6 · random integer</a>', page)
+        self.assertIn('<details class="query blocked" id="query-1">', page)
+        self.assertEqual(page.count('<div class="ticks">'), 1)
+        for style, actual in (("baseline", "32.5"), ("candidate", "80.0"),
+                              ("baseline", "40.0"), ("regression", "20.0")):
+            self.assertRegex(page, rf'class="fill {style}" style="width:{actual}%".*'
+                                   rf'class="bar-value">{actual}%</span>')
+        self.assertIn("+47.5 pp", page)
+        self.assertIn("−20.0 pp", page)
+        self.assertIn("Hashed TF-IDF → all-MiniLM-L6-v2", page)
+        self.assertIn(candidate["model"], page)
+        self.assertIn(candidate["id"], page)
+        self.assertIn("source text/content identity is unverified", page)
+        self.assertIn("No relevance judgments supplied.", page)
+        self.assertNotIn('<th scope="col">Judgment</th>', page)
+        self.assertIn('aria-describedby="query-1-scroll-hint"', page)
+        self.assertIn('id="query-1-scroll-hint">Scroll sideways', page)
+
+    def test_html_gate_states_and_offline_metadata(self):
+        self.b["model"] = None
+        self.c["model"] = '@custom<meta>&model'
+        self.c["connection_string"] = "PRIVATE_CONNECTION_TEST_MARKER"
+        self.c["vectors"] = ["PRIVATE_VECTOR_TEST_MARKER"]
+        no_gate = render_diff(self.compare())
+        self.assertIn("Gate not configured", no_gate)
+        self.assertEqual(no_gate.count('<div class="chart-group">'), 1)
+        self.assertIn("Unspecified model → @custom&lt;meta&gt;&amp;model", no_gate)
+        self.assertIn("default-src 'none'", no_gate)
+        self.assertNotIn("<script", no_gate)
+        self.assertNotIn("PRIVATE_", no_gate)
+        self.assertNotIn("custom<meta>", no_gate)
+        self.assertIn("Baseline exact", no_gate)
+        self.assertIn("baseline exact 101.00 μs, ANN 11.00 μs", no_gate)
+        passed = render_diff(self.compare(min_mean=0.5, critical=["q"]))
+        self.assertIn("Gate passed", passed)
+        self.assertIn("Minimum mean <strong>50%</strong>", passed)
+        self.assertIn('Critical queries <a href="#query-1">q</a>', passed)
+        self.assertEqual(passed.count('<div class="chart-group">'), 2)
+        failed = render_diff(self.compare(min_mean=0.50001, qrels={"q": ["a"]}, critical=["q"]))
+        self.assertIn("Candidate mean recall was 50%, with at least 50.001% required.", failed)
+        self.assertIn("lost 1 judged relevant hit", failed)
+        self.assertIn("Newly missed judged IDs · a", failed)
+        self.assertIn('<th scope="col">Judgment</th>', failed)
+        self.assertNotIn("own-exact recall dropped", failed)
 
 
 if __name__ == "__main__":
