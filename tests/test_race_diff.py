@@ -170,5 +170,27 @@ class TestRaceDiff(unittest.TestCase):
                 self.assertEqual(main(argv),2)
 
 
+    def test_html_on_failed_gate_and_preserve_existing_output(self):
+        self.b["entries"][0]["label"] = self.c["entries"][0]["label"] = "<random & integer>"
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            base, cand, qrels, html = (folder / name for name in (
+                "base.json", "cand.json", "qrels.json", "diff.html"))
+            for path, report in ((base, self.b), (cand, self.c), (qrels, {"q": ["c"]})):
+                path.write_text(json.dumps(report), encoding="utf8")
+            args = ["diff", str(base), str(cand), "--base-probes", "1", "--candidate-probes",
+                    "1", "--min-mean", "0.9", "--qrels", str(qrels), "--html", str(html)]
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                self.assertEqual(main(args), 3)
+                page = html.read_text(encoding="utf8")
+                self.assertIn("Gate failed", page)
+                self.assertIn("2 probes · rank 1 · 81.00 μs", page)
+                self.assertIn("Judged recall", page)
+                self.assertIn("&lt;random &amp; integer&gt;", page)
+                self.assertNotIn("<random & integer>", page)
+                self.assertEqual(main(args), 2)
+                self.assertEqual(html.read_text(encoding="utf8"), page)
+
+
 if __name__ == "__main__":
     unittest.main()

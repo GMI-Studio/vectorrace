@@ -104,6 +104,7 @@ def options():
     diff.add_argument("--critical", action="append", default=[], metavar="QUERY_ID",
                       help="fail if this query loses own-exact recall or an expected hit; repeatable")
     diff.add_argument("--json", action="store_true", help="emit machine-readable comparison to stdout")
+    diff.add_argument("--html", type=Path, help="write a standalone HTML report to a new file")
     return parser
 
 
@@ -157,6 +158,13 @@ def main(argv=None):
                              split=args.split, qrels=load_json(args.qrels) if args.qrels else None,
                              min_mean=args.min_mean, min_worst=args.min_worst,
                              max_relative_mean_drop=args.max_relative_mean_drop, critical=args.critical)
+            if args.html:
+                from .diff_html import render_diff
+
+                page = render_diff(r)
+                with args.html.open("x", encoding="utf8") as output:
+                    output.write(page)
+                print(f"VectorRace report: {args.html}", file=sys.stderr)
             if args.json:
                 print(json_text(r))
             else:
