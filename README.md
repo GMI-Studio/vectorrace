@@ -94,6 +94,10 @@ vectorrace diff baseline-report.json candidate-report.json \
 
 Replace the probe counts and gate settings with those in `release-recipe.json`. If you supplied external qrels, use the same qrels for an equivalent recheck. Exit codes are 0 for pass or no gate, 2 for invalid evidence, and 3 for regression.
 
+## Explore benchmark cohorts
+
+The [Benchmark Lab setup](docs/BENCHMARK_LAB.md) adds measured embedding and fixed-vector algorithm comparisons, a persistent local catalog, and a starter for benchmarking developer-owned search code. The Lab is enabled explicitly with `vectorrace serve --lab-dir artifacts/lab-catalog` and served at `/lab`.
+
 ## Compare retrieval changes
 
 Open the [saved offline demo](docs/diff/index.html) and start with the release verdict. The comparison shows why the gate failed even as mean own-exact ANN recall rose from 32.5% to 80.0%. The critical random-integer query fell from 40.0% to 20.0%. Expand that query for document ranks, relevance coverage, measured probe recovery and local median latency. Run details preserve the full model IDs and report provenance.
