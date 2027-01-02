@@ -159,7 +159,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path in STATIC:
             name, mime = STATIC[self.path]
-            self._send(200, (UI / name).read_bytes(), mime, workbench=True)
+            content = (UI / name).read_bytes()
+            if self.path == "/" and self.server.lab is not None:
+                content = content.replace(b"<!-- LAB_NAV -->",
+                                          b'<a class="lab-link" href="/lab">Benchmark Lab</a>', 1)
+            self._send(200, content, mime, workbench=True)
             return
         if self.path.startswith("/api/lab"):
             if self.server.lab is None:

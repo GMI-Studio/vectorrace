@@ -133,6 +133,9 @@ class HTTPTests(unittest.TestCase):
         status, headers, body = self.request("GET", "/api/session")
         self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
         self.assertEqual(json.loads(body)["models"], [])
+        status, _, page = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'href="/lab"', page)
         status, _, body = self.post({"mode": "demo", "config": {**CONFIG, "min_mean": 1}})
         self.assertEqual(status, 202)
         key = json.loads(body)["id"]

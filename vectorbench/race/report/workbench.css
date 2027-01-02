@@ -52,6 +52,8 @@ input, textarea { caret-color: var(--baseline); }
 .brand span { padding-inline-start: .65rem; border-inline-start: 1px solid var(--rule); color: var(--muted); font-size: .875rem; }
 .engine-label, .run-id { font: .75rem/1.45 var(--mono); }
 .engine-label { color: var(--muted); text-align: end; }
+.topbar-tools { display: flex; align-items: center; justify-content: end; flex-wrap: wrap; gap: .25rem .9rem; }
+.lab-link { font-size: .875rem; font-weight: 650; white-space: nowrap; }
 .workspace { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: stretch; min-height: calc(100vh - 3.6rem); }
 .history { background: var(--rail); border-inline-end: 1px solid var(--rule); padding: 1.5rem 1rem; }
 .history-heading { display: flex; align-items: center; justify-content: space-between; gap: .625rem; }

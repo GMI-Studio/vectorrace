@@ -1,6 +1,6 @@
 # Benchmark Lab
 
-The Lab lives at `/lab` on the local VectorRace server. The release workbench remains at `/`. The Lab only scores registered public or authored datasets. Developer algorithms can use the generated fixed-vector workload locally. The HTTP server accepts result JSON and never launches developer code.
+When Lab is enabled, open **Benchmark Lab** from the workbench at `/` or visit `/lab` directly. The Lab only scores registered public or authored datasets. Developer algorithms can use the generated fixed-vector workload locally. The HTTP server accepts result JSON and never launches developer code.
 
 ## Set up and run
 

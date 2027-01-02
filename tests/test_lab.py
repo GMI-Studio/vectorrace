@@ -170,6 +170,14 @@ class LifecycleTests(unittest.TestCase):
                     return response.status, json.loads(response.read())
                 finally:
                     connection.close()
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            try:
+                connection.request("GET", "/")
+                page = connection.getresponse()
+                self.assertEqual(page.status, 200)
+                self.assertIn(b'href="/lab">Benchmark Lab</a>', page.read())
+            finally:
+                connection.close()
             status, home = request("GET", "/api/lab")
             self.assertEqual(status, 200)
             self.assertTrue(home["rows"])
