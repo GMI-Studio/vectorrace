@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>VectorRace · Benchmark Lab</title>
+  <link rel="stylesheet" href="/lab.css">
+  <script src="/lab.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to benchmark results</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand"><strong>VectorRace</strong><span>Benchmark Lab</span></div>
+      <a class="workbench-link" href="/">← Workbench</a>
+    </div>
+  </header>
+
+  <main class="shell" id="main" tabindex="-1">
+    <div class="page-heading">
+      <div>
+        <h1>Benchmark Lab</h1>
+        <p>Compare retrieval quality on held-out queries and measure what faster search costs in missed results.</p>
+      </div>
+      <a class="button" href="#new-experiment">New experiment <span aria-hidden="true">↓</span></a>
+    </div>
+
+    <div id="connection-error" class="notice error" hidden>
+      <p id="connection-message" role="alert"></p>
+      <button id="retry-load" type="button">Refresh lab</button>
+    </div>
+
+    <div class="lab-grid">
+      <section class="results" aria-labelledby="results-heading">
+        <div class="results-heading">
+          <h2 id="results-heading">Benchmark results</h2>
+          <div class="view-switch" role="group" aria-label="Benchmark view">
+            <button type="button" data-view="model" aria-pressed="true" aria-controls="result-content">Embedding models</button>
+            <button type="button" data-view="algorithm" aria-pressed="false" aria-controls="result-content">Search algorithms</button>
+          </div>
+        </div>
+        <div class="result-filters">
+          <label for="filter-dataset">Dataset
+            <select id="filter-dataset" disabled><option value="">All datasets</option></select>
+          </label>
+          <label for="filter-cohort">Cohort
+            <select id="filter-cohort" aria-describedby="cohort-help" disabled><option value="">All cohorts</option></select>
+          </label>
+        </div>
+        <label for="sort-models" id="sort-models-label">Rank models by
+          <select id="sort-models"><option value="ndcg">nDCG</option><option value="recall">Recall</option><option value="mrr">MRR</option></select>
+        </label>
+        <p class="help" id="cohort-help">A cohort identifies the benchmark inputs and settings that make results comparable.</p>
+        <p class="result-status" id="result-status" role="status">Loading benchmark results…</p>
+        <div id="result-content" hidden>
+          <p class="view-description" id="view-description"></p>
+          <figure class="tradeoff" id="tradeoff" hidden>
+            <figcaption>
+              <div class="plot-heading">
+                <h3 id="plot-title">Fidelity vs. latency</h3>
+                <label for="plot-metric">Quality axis
+                  <select id="plot-metric"><option value="fidelity">Tie-aware fidelity</option><option value="ndcg">nDCG</option></select>
+                </label>
+              </div>
+              <p class="help" id="plot-description"></p>
+              <ul class="plot-key" id="plot-key" aria-label="Plot symbols" hidden><li>● Exact</li><li>■ IVF</li><li>◆ Developer</li></ul>
+            </figcaption>
+            <canvas id="cost-plot" aria-hidden="true" hidden></canvas>
+          </figure>
+          <div id="result-groups"></div>
+          <details class="disclosure" id="compare-panel" hidden>
+            <summary>Compare by query</summary>
+            <div class="disclosure-body">
+              <p class="help">Select two results from the same dataset, cohort and view to see which document IDs dropped out.</p>
+              <form id="compare-form">
+                <div class="compare-fields">
+                  <label for="compare-baseline">Baseline<select id="compare-baseline" required></select></label>
+                  <label for="compare-candidate">Candidate<select id="compare-candidate" required></select></label>
+                </div>
+                <button id="compare-button" type="submit" disabled>Compare results</button>
+              </form>
+              <p id="compare-status" class="help" role="status"></p>
+              <p id="compare-error" class="error-text" role="alert"></p>
+              <div id="compare-output"></div>
+            </div>
+          </details>
+          <details class="disclosure method">
+            <summary>How to read these results</summary>
+            <div class="disclosure-body">
+              <p>Embedding results use exact vector search and held-out relevance judgments. The lexical baseline uses term matching and appears separately.</p>
+              <p>Algorithm results hold vectors fixed. Fidelity measures how much of the exact top k each search returned. nDCG, recall and MRR use relevance judgments. A dash marks an unavailable measurement.</p>
+              <p>Native IVF is VectorRace’s local index. Imports with a matching local runner receipt retain their measured timings. Other imports are rescored and excluded from local performance comparisons. Synthetic workloads help test the workflow. Use representative held-out judgments to assess quality for your corpus.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <aside class="experiment-rail" aria-label="Experiment tools">
+        <section class="experiment" id="new-experiment" aria-labelledby="experiment-heading" tabindex="-1">
+          <h2 id="experiment-heading">New experiment</h2>
+          <form id="run-form">
+            <label for="run-dataset">Dataset
+              <select id="run-dataset" aria-describedby="dataset-note" required disabled><option value="">Loading datasets…</option></select>
+            </label>
+            <p class="help field-note" id="dataset-note"></p>
+            <fieldset id="model-fieldset" disabled>
+              <legend>Embedding models</legend>
+              <div id="run-models" class="model-options"><p class="help">Loading models…</p></div>
+            </fieldset>
+            <button class="primary" id="run-button" type="submit" disabled>Run experiment</button>
+          </form>
+          <p id="run-status" class="help" role="status"></p>
+          <p id="run-error" class="error-text" role="alert"></p>
+          <button id="retry-job" type="button" hidden>Check run status</button>
+        </section>
+
+        <details class="disclosure import" id="import-panel">
+          <summary>Import a benchmark result</summary>
+          <div class="disclosure-body">
+            <form id="import-form">
+              <label for="artifact-file">Result artifact
+                <input id="artifact-file" type="file" accept=".json,application/json" aria-describedby="import-help" required disabled>
+              </label>
+              <p id="import-help" class="help">Select one JSON artifact, up to 16 MiB.</p>
+              <button id="import-button" type="submit" disabled>Import result</button>
+            </form>
+            <p id="import-status" class="help" role="status"></p>
+            <p id="import-error" class="error-text" role="alert"></p>
+          </div>
+        </details>
+        <details class="disclosure starter">
+          <summary>Benchmark your own index</summary>
+          <div class="disclosure-body">
+            <p class="help">Use a result’s row ID to prepare a fixed-vector benchmark. Follow the starter adapter and import one of its JSON artifacts.</p>
+            <pre tabindex="0"><code>vectorrace bench prepare --row ROW --out PATH
+.venv/bin/python examples/bench_custom.py PATH --out RESULTS_DIRECTORY</code></pre>
+          </div>
+        </details>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
