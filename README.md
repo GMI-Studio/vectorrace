@@ -63,6 +63,37 @@ vectorrace compare example/vectors.jsonl example/queries.jsonl --out ci-run \
 
 Exit **3** means the selected setting failed on test. Keep the output directory as a CI artifact. On the recorded corpus this command should fail. Exit **2** signals bad inputs or output errors. Exit **0** means success, including any run with no gate requested. Use `--check auto` to evaluate the tune pick or specify a measured probe count to pin a configuration. If tuning data is absent, automatic selection is exploratory and evaluates in sample. Add `--max-p95-us` only on a controlled runner. Reruns verify byte hashes and configuration, rebuild the index and measure again. Timings and automatic choices can change.
 
+## Run the live release workbench
+
+Start the workbench from the same Python 3.12 environment as the native CLI.
+
+```sh
+vectorrace serve --port 8765
+```
+
+Open [127.0.0.1:8765](http://127.0.0.1:8765/). **Synthetic demo** calculates an explicitly synthetic paired workload. **Precomputed vectors** runs two document/query JSONL pairs, including embeddings from different models or of different dimensions. Within a pair the model and dimensions must agree. Both sides must use the same document IDs and labels, and the same query IDs, labels, splits and expected IDs.
+
+For real local inference, install the optional runtime and verify the files listed in the [pinned MiniLM setup](docs/minilm/README.md#reproduce-locally), then start the server with the local model directory.
+
+```sh
+vectorrace serve --port 8765 --minilm-dir artifacts/model
+```
+
+**Text + model** accepts shared document and query JSONL. Each row has an `id` and `text`, with an optional `label`. Queries also accept `split` (`tune` or `test`) and an optional array of relevant document IDs in `expected`. The baseline is a 128-dimensional hashed word-count encoder. The candidate is the registered pinned MiniLM ONNX model with local CPU inference. Both encoders see the captured input text, and the results record a shared source digest. Paired vector uploads verify IDs and metadata only. To compare another encoder, provide its vectors through the upload path.
+
+Choose metric, top k, list count, measured probes, warm repeats and release gate before running. The held-out chart plots own-exact ANN recall against native p95 latency. Each model's exact ranking is its fidelity reference. With independent judgments, the relevance section shows exact ranking change and the change attributable algebraically to approximation. Expand a query for paired ranks and measured recovery, or open either routing inspector to examine centroid order and visited lists. These are native IVF timings and do not represent pgvector or production throughput.
+
+The server binds only to `127.0.0.1`. Use the exact printed address. It allows one active run, keeps up to four recent runs in private temporary storage, and deletes them on normal shutdown with Ctrl+C. Downloads exclude input vectors and text. They retain IDs, labels, hashes and judgments so inspect them before sharing. The request limit is 16 MiB, up to 4,096 vector documents (1,024 for text), 128 queries, 1,536 vector dimensions, eight probes and 31 repeats. An additional work estimate can reject costly combinations. The browser accepts no model paths, network locations or executable models.
+
+Download both report JSON files and the release recipe to recheck a gate in CI using the recorded settings. A native recipe needs the corresponding embeddings privately retained by the operator for remeasurement. Export `diff.json` for the recorded result or run the same gate with the offline CLI, for example:
+
+```sh
+vectorrace diff baseline-report.json candidate-report.json \
+  --base-probes 1 --candidate-probes 1 --critical my-query-id --json
+```
+
+Replace the probe counts and gate settings with those in `release-recipe.json`. If you supplied external qrels, use the same qrels for an equivalent recheck. Exit codes are 0 for pass or no gate, 2 for invalid evidence, and 3 for regression.
+
 ## Compare retrieval changes
 
 Open the [saved offline demo](docs/diff/index.html) and start with the release verdict. The comparison shows why the gate failed even as mean own-exact ANN recall rose from 32.5% to 80.0%. The critical random-integer query fell from 40.0% to 20.0%. Expand that query for document ranks, relevance coverage, measured probe recovery and local median latency. Run details preserve the full model IDs and report provenance.
