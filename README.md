@@ -63,18 +63,31 @@ vectorrace compare example/vectors.jsonl example/queries.jsonl --out ci-run \
 
 Exit **3** means the selected setting failed on test. Keep the output directory as a CI artifact. On the recorded corpus this command should fail. Exit **2** signals bad inputs or output errors. Exit **0** means success, including any run with no gate requested. Use `--check auto` to evaluate the tune pick or specify a measured probe count to pin a configuration. If tuning data is absent, automatic selection is exploratory and evaluates in sample. Add `--max-p95-us` only on a controlled runner. Reruns verify byte hashes and configuration, rebuild the index and measure again. Timings and automatic choices can change.
 
-The Python API returns the same workload report without writing files.
+## Compare retrieval changes
 
-```python
-from pathlib import Path
-from vectorbench.race.engine import Config, evaluate
+Open the [saved offline demo](docs/diff/index.html) to see mean own-exact ANN recall rise from 32.5% to 80.0% while the critical random-integer query falls from 40.0% to 20.0%. Expand queries for document ranks, relevance coverage, measured probe recovery and local median latency.
 
-cfg = Config(metric="l2", k=5, lists=2, probes=(1, 2), check=2)
-report = evaluate(Path("vectors.jsonl"), Path("queries.jsonl"), cfg)
-print(report["gate"])
+Generate the demo from the checkout with Python 3.12. It uses the saved reports and exits 3 after writing the page because the critical query regresses.
+
+```sh
+python3.12 -m vectorbench.race.cli diff docs/minilm/hashed.json docs/minilm/report.json \
+  --base-probes 1 --candidate-probes 1 --critical test-6 --html release-diff.html
 ```
 
-[Architecture](ARCHITECTURE.md) · [Tradeoffs](DECISIONS.md) · [Security and retention](SECURITY.md) · [Demo](DEMO.md) · [MIT for original code](LICENSE) · [Python notices](docs/PYTHON-LICENSE.txt)
+Open `release-diff.html` directly. The page needs no server, script, or network access. Add `--qrels docs/diff/example-qrels.json` to try the optional, post-hoc [illustrative judgments](docs/diff/README.md). Use a fresh HTML path on each run.
+
+To evaluate your own release, capture each build with `vectorrace compare`, keeping authorization, filters, source corpus, held-out queries, metric and k consistent. Enable a probe sweep that includes the deployed budget and the recovery budgets you want to inspect. Compare the saved `report.json` files and set policy thresholds before inspecting results.
+
+```sh
+vectorrace diff baseline/report.json candidate/report.json \
+  --base-probes 1 --candidate-probes 2 --critical my-query-id \
+  --min-mean 0.95 --min-worst 0.80 --qrels judgments.json \
+  --html release-diff.html --json > release-diff.json
+```
+
+Supply judgments as a JSON object mapping query IDs to arrays of relevant document IDs, or omit `--qrels` to report ranking agreement alone. IDs, labels, metric, k, and query metadata must agree. Dimensions may differ. Legacy metadata cannot verify source content identity, authorization, filters, or snapshot equivalence. Own-exact recall measures agreement with each model’s exact ranking. Use independent judgments on held-out queries to assess relevance. Recovery comes from recorded native IVF probes. The saved evidence contains no live pgvector measurements.
+
+Exit 0 means pass or no gate configured. Exit 2 means invalid evidence or output error. Exit 3 means a configured rule failed. A critical query blocks on any own-exact recall loss or a newly lost judged hit. `--max-relative-mean-drop` sets an optional relative loss budget. All numeric limits include the boundary.
 
 ## VectorBench sparse workflow
 
