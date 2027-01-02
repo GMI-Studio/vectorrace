@@ -105,6 +105,9 @@ def options():
                       help="fail if this query loses own-exact recall or an expected hit; repeatable")
     diff.add_argument("--json", action="store_true", help="emit machine-readable comparison to stdout")
     diff.add_argument("--html", type=Path, help="write a standalone HTML report to a new file")
+    serve = sub.add_parser("serve", help="start the local retrieval release workbench")
+    serve.add_argument("--port", type=int, default=8765, help="loopback port (0 chooses a free port)")
+    serve.add_argument("--minilm-dir", type=Path, help="local verified MiniLM assets")
     return parser
 
 
@@ -152,6 +155,11 @@ def run(args):
 def main(argv=None):
     args = options().parse_args(argv)
     try:
+        if args.cmd == "serve":
+            from .workbench_http import serve
+
+            serve(args.port, args.minilm_dir)
+            return 0
         if args.cmd == "diff":
             r = diff_reports(load_json(args.baseline), load_json(args.candidate),
                              base_probes=args.base_probes, candidate_probes=args.candidate_probes,
