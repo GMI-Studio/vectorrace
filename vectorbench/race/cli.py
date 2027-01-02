@@ -9,7 +9,7 @@ import tempfile
 from base64 import b64encode
 from pathlib import Path
 
-from .engine import Config, evaluate
+from .diff import diff_reports, load_json, print_diff
 from .example import example
 
 
@@ -43,6 +43,8 @@ def gate(value):
 
 
 def config(args):
+    from .engine import Config
+
     choices = args.probes
     if choices is None:
         choices = tuple(sorted({args.lists, *[v for v in (1, 2, 4, 8, 16) if v <= args.lists]}))
@@ -88,10 +90,26 @@ def options():
         p.add_argument("--min-recall", type=float, default=0.95)
         p.add_argument("--min-worst", type=float, default=0)
         p.add_argument("--max-p95-us", type=float)
+    diff = sub.add_parser("diff", help="compare two saved retrieval reports")
+    diff.add_argument("baseline", type=Path)
+    diff.add_argument("candidate", type=Path)
+    diff.add_argument("--base-probes", type=int, required=True)
+    diff.add_argument("--candidate-probes", type=int, required=True)
+    diff.add_argument("--split", choices=["test", "tune"], default="test")
+    diff.add_argument("--qrels", type=Path, help="JSON object mapping query IDs to relevant document IDs or unique labels")
+    diff.add_argument("--min-mean", type=float, help="minimum candidate mean own-exact ANN recall")
+    diff.add_argument("--min-worst", type=float, help="minimum candidate worst own-exact ANN recall")
+    diff.add_argument("--max-relative-mean-drop", type=float,
+                      help="maximum fractional drop from baseline mean own-exact ANN recall")
+    diff.add_argument("--critical", action="append", default=[], metavar="QUERY_ID",
+                      help="fail if this query loses own-exact recall or an expected hit; repeatable")
+    diff.add_argument("--json", action="store_true", help="emit machine-readable comparison to stdout")
     return parser
 
 
 def run(args):
+    from .engine import Config, evaluate
+
     final = args.out.absolute()
     if final.exists() or final.is_symlink():
         raise ValueError("choose a new output directory")
@@ -133,6 +151,17 @@ def run(args):
 def main(argv=None):
     args = options().parse_args(argv)
     try:
+        if args.cmd == "diff":
+            r = diff_reports(load_json(args.baseline), load_json(args.candidate),
+                             base_probes=args.base_probes, candidate_probes=args.candidate_probes,
+                             split=args.split, qrels=load_json(args.qrels) if args.qrels else None,
+                             min_mean=args.min_mean, min_worst=args.min_worst,
+                             max_relative_mean_drop=args.max_relative_mean_drop, critical=args.critical)
+            if args.json:
+                print(json_text(r))
+            else:
+                print_diff(r)
+            return 3 if r["gate"]["pass"] is False else 0
         r = run(args)
     except (
         OSError,
